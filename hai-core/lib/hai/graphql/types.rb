@@ -51,7 +51,86 @@ module Hai
             binding.pry
           end
 
+          add_exposed_model_fields(klass, model)
+
           ::Types.const_set "#{model}Type", klass
+        end
+
+        def add_exposed_model_fields(klass, model)
+          added = model.attribute_types.keys.map(&:to_s)
+          exposed_model_fields(model).each do |name, type, options|
+            next if name.nil? || type.nil?
+            name = name.to_s
+            next if added.include?(name)
+
+            klass.send(:field, name, resolve_graphql_type(type), **normalize_field_options(options))
+            added << name
+          end
+        end
+
+        def exposed_model_fields(model)
+          fields = []
+          %i[hai_fields graphql_fields hai_graphql_fields exposed_fields fields].each do |method_name|
+            next unless model.respond_to?(method_name)
+
+            fields.concat(normalize_field_specs(model.public_send(method_name)))
+          end
+
+          fields.uniq
+        end
+
+        def normalize_field_specs(value)
+          case value
+          when Array
+            value.map { |spec| normalize_field_spec(spec) }.compact
+          when Hash
+            value.map { |name, spec| normalize_field_spec([name, spec]) }.compact
+          else
+            []
+          end
+        end
+
+        def normalize_field_spec(spec)
+          if spec.is_a?(Array)
+            name, type, options = spec
+            if type.is_a?(Hash)
+              options = type.merge(options)
+              type = type[:type] || type["type"]
+            end
+
+            [name, type, normalize_field_options(options)]
+          elsif spec.is_a?(Hash)
+            name = spec[:name] || spec["name"]
+            type = spec[:type] || spec["type"]
+            options = spec.reject { |key, _| %i[name type].include?(key) || %w[name type].include?(key.to_s) }
+
+            [name, type, normalize_field_options(options)]
+          else
+            spec
+          end
+        end
+
+        def normalize_field_options(options)
+          options.is_a?(Hash) ? options.transform_keys(&:to_sym) : {}
+        end
+
+        def resolve_graphql_type(type)
+          case type
+          when :string, :string_type
+            ::GraphQL::Types::String
+          when :int, :integer
+            ::GraphQL::Types::Int
+          when :float, :number
+            ::GraphQL::Types::Float
+          when :boolean, :bool
+            ::GraphQL::Types::Boolean
+          when :id, :relay_id
+            ::GraphQL::Types::ID
+          when Class
+            type <= ActiveRecord::Base ? "Types::#{type.name}Type" : type
+          else
+            type
+          end
         end
 
         def add_base_type_reflections(name, ref)
