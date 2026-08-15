@@ -1,4 +1,5 @@
 require "hai/graphql/read_queries"
+require "hai/graphql/fields"
 require "hai/graphql/list_queries"
 require "hai/graphql/create_mutations"
 require "hai/graphql/update_mutations"
